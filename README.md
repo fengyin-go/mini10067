@@ -2,20 +2,22 @@
 
 巡护员在无网络的山地按路线记录点位观察与样方数据，回到驻地后补传草稿并与接班人核对。
 
-界面使用 Vue 3 + Vite + TypeScript。业务数据由
-`frontend/src/data/` 下的本地数据层提供：首次打开用示例数据播种，之后的登记、筛选与状态流转
-结果都持久化在浏览器 `localStorage` 里，刷新或重开浏览器都还在。dev server 已关掉自动打开页面，
-启动后按终端打印的地址手工打开。
+界面使用 Vue 3 + Vite + TypeScript，纯前端运行。业务数据由 `frontend/src/data/` 下的本地数据层提供：
+首次打开用示例数据播种，之后的登记、筛选与状态流转结果都持久化在浏览器 `localStorage` 里，
+刷新或重开浏览器都还在。dev server 已关掉自动打开页面，启动后按终端打印的地址手工打开。
 
 ## 目录结构
 
 ```text
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端（唯一运行单元）
-│   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/domain/           每个模块独立数据计算与状态逻辑
-│   ├── src/api/local-service.ts   本地数据服务：列表、筛选、动作流转、导出
+│   ├── src/views/WorkbenchView.vue   全部模块共享工作台
+│   ├── src/domain/           每个模块独立的领域规则：校验、状态机、跨模块读写
+│   ├── src/domain/shared.ts  领域层共用的解析与统计工具
+│   ├── src/api/local-service.ts   本地数据服务：列表、登记、动作、跨模块写入、导出
 │   ├── src/data/             模块元数据 / 示例数据 / localStorage 持久化
+│   ├── public/desk/          手机现场入口：离线草稿、定位、导出
+│   ├── tests/                业务链路断言
 │   └── vite.config.ts        dev server 配置（open: false，无 /api 代理）
 ├── .gitignore
 └── docker-compose.yml
@@ -36,6 +38,14 @@ npm run dev
 ```bash
 cd frontend
 npm run build
+```
+
+业务链路断言与类型检查：
+
+```bash
+cd frontend
+npm test
+npm run typecheck
 ```
 
 ## 业务模块
@@ -63,16 +73,34 @@ npm run build
 | 巡护小结 | `summary` | 小结 | 小结编号、路线编号、巡护日期 |
 | 导出记录 | `export` | 导出记录 | 导出编号、导出范围、导出格式 |
 
+## 贯通的业务链路
+
+1. 路线启用后，许可批准才允许点位确认；许可撤销会把该路线未确认点位一并废弃。
+2. 样方复核通过且该点位样方全部复核完，点位转入复测；退回样方会为记录人生成待补传草稿。
+3. 相机回收自动生成影像导出单；导出单作废时相机回到待回收等待重新导出。
+4. 轨迹校验按路线里程与山地徒步均速双重把关，校验通过才计入巡护里程。
+5. 离线草稿补传把内容落地成对应模块的记录；内容不合法时整次动作不落盘。
+6. 交接班确认把交班人未补传的草稿转给接班人，撤回交接再退回交班人。
+7. 越界读数、污染水源、干涸水源、升级隐患、物资损耗都会生成对应异常单，并带来源记录可追责。
+8. 隐患排除会把由它升级出来的异常一并闭环；设施转出生成隐患，完成维护恢复同点位相机电池。
+9. 巡护小结按台账重新推导发现数量、处置数量与里程，口径不一致时不能提交；审阅通过生成导出单。
+10. 导出执行时冻结目标记录快照并记下摘要，送达后不可再改写。
+
 ## 约定
 
-- 所有模块共享 `frontend/src/views/WorkbenchView.vue|tsx`，读写统一走
+- 所有模块共享 `frontend/src/views/WorkbenchView.vue`，读写统一走
   `frontend/src/api/local-service.ts`。
-- 字段、状态、动作与流转目标集中在 `frontend/src/data/modules.ts`；示例数据在
+- 字段、状态机、动作与流转目标集中在 `frontend/src/data/modules.ts`；示例数据在
   `frontend/src/data/seed.ts`。
-- 状态流转由 `local-service.ts` 统一落盘，模块级字段校验和动作规则在
-  `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
+- 一次业务动作产生的本行改动、跨模块改写与跨模块新建在同一个工作副本里完成，
+  全部校验通过才一次性落盘；任一环节失败则整次动作不生效。
+- 每条记录带修订版本，界面按读到的版本提交动作，版本不符时拒绝并要求重新载入。
+- 交接班确认、样方复核、许可审批都按「当前操作人」判断，页面右上角可以切换操作人。
 - 想回到初始数据：清掉浏览器里 `wild-patrol:entries` 这一项，或调用 `resetModule(模块)`。
 
-## 工作台使用
+## 手机现场入口
 
-移动入口 /desk/index.html。使用 HTTPS 或 localhost 首次在线打开。草稿存于 localStorage，确认的日志存于 IndexedDB。支持定位、离线重开及 JSON 导出，数据按设备及站点保留。
+移动入口 `/desk/index.html`。使用 HTTPS 或 localhost 首次在线打开，之后可离线填写。
+草稿存在 IndexedDB，正在填写的表单存在 localStorage，支持定位与 JSON 导出。
+草稿里的补传内容与业务模块「离线草稿」使用同一种「字段=值；字段=值」写法，
+回到驻地后可以直接粘贴补传。
